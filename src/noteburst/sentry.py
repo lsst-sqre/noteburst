@@ -12,8 +12,14 @@ SENTRY_MAX_VALUE_LENGTH = 1024
 sentry-sdk applies this bound to every string in an event, not only to the
 local variables of stack frames. Values that the ``before_send`` handler adds
 from a `~safir.slack.blockkit.SlackException` are added after serialization
-and are not bounded. The changelog entry for DM-55927 explains why the bound
-exists and what it costs.
+and are not bounded.
+
+The bound exists because sentry-sdk does not limit the length of values by
+default (since 2.61.0) and Noteburst holds whole notebooks in the local
+variables of several stack frames. An unbounded event for an error raised
+while a large notebook is in those frames exceeds Sentry's 1 MiB event size
+limit and is rejected, so the error is never reported. The cost is that every
+long string in a Sentry event is cut off at this length.
 """
 
 

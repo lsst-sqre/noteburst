@@ -1,11 +1,9 @@
 """Tests for the Sentry SDK configuration.
 
 These are regression tests for DM-55927. The bound they pin is
-`noteburst.sentry.SENTRY_MAX_VALUE_LENGTH`; the changelog entry for DM-55927
-explains why it exists and what it costs.
+`noteburst.sentry.SENTRY_MAX_VALUE_LENGTH`, whose docstring explains why it
+exists and what it costs.
 """
-
-from __future__ import annotations
 
 import importlib.util
 import json
@@ -222,12 +220,18 @@ def sentry_events(
     supplies a transport that sends nothing. Nothing here re-states a limit,
     so if `init_sentry` stops bounding the values it serializes, the captured
     events stop being bounded too. The previous global client is restored
-    afterwards.
+    afterwards, and the breadcrumbs recorded during the test are discarded.
     """
     with sentry_init_fixture() as sentry_init:
         monkeypatch.setattr(sentry_sdk, "init", sentry_init)
         init_sentry()
-        yield capture_events_fixture(monkeypatch)()
+        try:
+            yield capture_events_fixture(monkeypatch)()
+        finally:
+            # Breadcrumbs live on the isolation scope, which outlives the
+            # client. Left in place, they would be attached to the events of
+            # the next test that uses this fixture.
+            sentry_sdk.get_isolation_scope().clear_breadcrumbs()
 
 
 @pytest.mark.asyncio
