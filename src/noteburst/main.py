@@ -20,7 +20,6 @@ from safir.dependencies.http_client import http_client_dependency
 from safir.fastapi import ClientRequestError, client_request_error_handler
 from safir.logging import configure_logging, configure_uvicorn_logging
 from safir.middleware.x_forwarded import XForwardedMiddleware
-from safir.sentry import initialize_sentry
 from safir.slack.webhook import SlackRouteErrorHandler
 
 from noteburst import __version__
@@ -30,10 +29,11 @@ from .events import events_dependency
 from .handlers.external import external_router
 from .handlers.internal import internal_router
 from .handlers.v1 import v1_router
+from .sentry import init_sentry
 
 __all__ = ["app", "config"]
 
-initialize_sentry(release=__version__)
+init_sentry()
 
 configure_logging(
     profile=config.profile,

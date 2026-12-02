@@ -3,13 +3,11 @@
 import asyncio
 
 from safir.metrics.arq import ArqEvents, publish_queue_stats
-from safir.sentry import initialize_sentry
-
-from noteburst import __version__
 
 from .config.metrics import config
+from .sentry import init_sentry
 
-initialize_sentry(release=__version__)
+init_sentry()
 
 
 def publish_periodic_metrics() -> None:
