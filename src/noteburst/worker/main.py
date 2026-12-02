@@ -11,19 +11,18 @@ from arq.cron import CronJob
 from rubin.gafaelfawr import GafaelfawrClient
 from safir.logging import configure_logging
 from safir.metrics.arq import initialize_arq_metrics, make_on_job_start
-from safir.sentry import initialize_sentry
 from safir.slack.blockkit import SlackMessage, SlackTextField
 from safir.slack.webhook import SlackWebhookClient
 
-from noteburst import __version__
 from noteburst.config.worker import WorkerConfig, WorkerKeepAliveSetting
 from noteburst.exceptions import NoteburstWorkerStartupError
+from noteburst.sentry import init_sentry
 
 from .functions import keep_alive, nbexec, ping, run_python
 from .identity import get_identity
 from .nublado import NubladoPod
 
-initialize_sentry(release=__version__)
+init_sentry()
 
 config = WorkerConfig()
 

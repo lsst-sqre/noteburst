@@ -2,6 +2,20 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.27.4'></a>
+## 0.27.4 (2026-12-02)
+
+### Bug fixes
+
+- Noteburst now limits each string it serializes into a Sentry event to 1024 bytes (`max_value_length`), in the API, the arq worker, and the periodic metrics job. Since 2.61.0, sentry-sdk serializes values without a length limit by default (the default was 1024 until 2.34.0 raised it to 100,000), and Noteburst holds whole notebooks in the local variables of several stack frames: the source notebook along the `nbexec` path into the Nublado client, the parsed request in `POST /v1/notebooks/`, and the executed notebook, with its outputs, when a job result is read. An error raised while a large notebook was in one of those frames produced an event over Sentry's 1 MiB limit, which Sentry rejected as `too_large:event`, so the error was never reported. Those errors now reach Sentry.
+
+  The limit is not confined to frame locals. sentry-sdk applies it to every string in an event, so exception messages, log messages and breadcrumbs, request bodies, tags, and `extra` values are also cut off at 1 KiB (measured in bytes, ending in `...`). A truncated value in Sentry is this limit at work, not data lost elsewhere; a truncated report is the price of getting the report at all. Values that the `before_send` handler adds after serialization are not limited. That covers the tags, contexts, and attachments built by `SlackException.to_sentry()`, including the `cell_info.code` context of `NubladoExecutionError`, which carries the failing code in full.
+
+### Other changes
+
+- Update pinned dependencies, including sentry-sdk 2.77.0, uvicorn 0.55.0, and uv 0.13.12. python-dateutil, a transitive dependency through Safir's Kafka support, moves from 2.9.0 to 4.0.0, a new major version that no longer depends on `six`.
+- Update the Docker base image to Python 3.14.10.
+
 <a id='changelog-0.27.3'></a>
 ## 0.27.3 (2026-11-19)
 
