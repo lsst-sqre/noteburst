@@ -7,14 +7,17 @@ explains why it exists and what it costs.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
 import pytest
+import safir.logging
 import sentry_sdk
 from rubin.nublado.client import MockJupyter, MockJupyterAction
+from safir.sentry import before_send_handler
 from safir.testing.sentry import (
     Captured,
     capture_events_fixture,
@@ -22,6 +25,7 @@ from safir.testing.sentry import (
 )
 from sentry_sdk.utils import event_from_exception
 
+from noteburst import __version__
 from noteburst.exceptions import NbexecTaskError
 from noteburst.sentry import SENTRY_MAX_VALUE_LENGTH, init_sentry
 from noteburst.worker.functions.nbexec import nbexec
@@ -90,6 +94,60 @@ def _capture_sentry_init(
     return calls
 
 
+def _skip_logging_setup(*args: Any, **kwargs: Any) -> None:
+    """Stand in for Safir's logging setup while an entrypoint re-executes."""
+
+
+def _entrypoint_sentry_options(
+    monkeypatch: pytest.MonkeyPatch, module_name: str
+) -> dict[str, Any]:
+    """Return the keyword arguments an entrypoint module passes to
+    ``sentry_sdk.init`` when it is imported.
+
+    Each entrypoint initializes Sentry as a module-level side effect, and
+    some are already imported, with their init calls already spent, before
+    any test runs. The module's file is therefore executed again here under a
+    throwaway name, with ``sentry_sdk.init`` replaced by a recorder, so that
+    neither the real `sys.modules` entry nor the live Sentry client is
+    disturbed. The file is located without importing the real module, so a
+    first import cannot add a second recorded call. Asserting on the live
+    client instead would only ever describe whichever entrypoint the test
+    session imported last.
+
+    Safir's logging setup is skipped during the re-execution: run again in
+    the middle of a session, it would replace the handlers of the
+    ``noteburst`` and Uvicorn loggers and, through
+    `logging.config.dictConfig`, close every handler in the process,
+    including pytest's own.
+    """
+    spec = importlib.util.find_spec(module_name)
+    assert spec is not None
+    assert spec.origin is not None
+    monkeypatch.setattr(
+        safir.logging, "configure_logging", _skip_logging_setup
+    )
+    monkeypatch.setattr(
+        safir.logging, "configure_uvicorn_logging", _skip_logging_setup
+    )
+    calls = _capture_sentry_init(monkeypatch)
+
+    # The probe's dotted name keeps it inside the real package, so the
+    # module's relative imports resolve against the already-imported
+    # noteburst modules instead of re-executing them.
+    probe_name = f"{module_name}__sentry_probe"
+    probe_spec = importlib.util.spec_from_file_location(
+        probe_name, spec.origin
+    )
+    assert probe_spec is not None
+    assert probe_spec.loader is not None
+    probe = importlib.util.module_from_spec(probe_spec)
+    monkeypatch.setitem(sys.modules, probe_name, probe)
+    probe_spec.loader.exec_module(probe)
+
+    assert len(calls) == 1
+    return calls[0]
+
+
 async def _run_as_arq_job(
     job: Callable[..., Awaitable[Any]], ctx: dict[Any, Any], **kwargs: Any
 ) -> Any:
@@ -141,20 +199,31 @@ def _iter_frame_vars(event: dict[str, Any]) -> Iterator[tuple[str, str, str]]:
 
 
 @pytest.fixture
-def sentry_events(monkeypatch: pytest.MonkeyPatch) -> Iterator[Captured]:
+def sentry_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set the Sentry environment variables Phalanx gives every process.
+
+    `init_sentry` is a no-op without a DSN, so tests of what it configures
+    need a fake one.
+    """
+    monkeypatch.setenv("SENTRY_DSN", "https://public@sentry.example.com/1")
+    monkeypatch.setenv("SENTRY_ENVIRONMENT", "pytest")
+
+
+@pytest.fixture
+def sentry_events(
+    sentry_env: None, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Captured]:
     """Capture the events sent by a Sentry client that Noteburst's own
     `init_sentry` configured.
 
-    `init_sentry` is a no-op without a DSN, so a fake one is set. Its call
-    to ``sentry_sdk.init`` is then routed to Safir's test initializer, which
+    With a fake DSN from ``sentry_env``, `init_sentry`'s call to
+    ``sentry_sdk.init`` is routed to Safir's test initializer, which
     builds the client from exactly the options `init_sentry` passes and only
     supplies a transport that sends nothing. Nothing here re-states a limit,
     so if `init_sentry` stops bounding the values it serializes, the captured
     events stop being bounded too. The previous global client is restored
     afterwards.
     """
-    monkeypatch.setenv("SENTRY_DSN", "https://public@sentry.example.com/1")
-    monkeypatch.setenv("SENTRY_ENVIRONMENT", "pytest")
     with sentry_init_fixture() as sentry_init:
         monkeypatch.setattr(sentry_sdk, "init", sentry_init)
         init_sentry()
@@ -210,6 +279,32 @@ async def test_nbexec_error_event_size_is_bounded(
         len(json.dumps(event).encode()) for event in sentry_events.errors
     ]
     assert max(event_sizes) < MAX_EVENT_SIZE
+
+
+@pytest.mark.usefixtures("sentry_env")
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        pytest.param("noteburst.main", id="api"),
+        pytest.param("noteburst.worker.main", id="worker"),
+        pytest.param("noteburst.periodic_metrics", id="periodic-metrics"),
+    ],
+)
+def test_entrypoint_bounds_serialized_values(
+    monkeypatch: pytest.MonkeyPatch, module_name: str
+) -> None:
+    """Every Noteburst process bounds the values it serializes.
+
+    The bug this pins is asymmetric by nature: an entrypoint that stopped
+    going through `init_sentry` would keep sending oversized events even
+    though the other entrypoints, and the event-size test, still looked
+    correct.
+    """
+    options = _entrypoint_sentry_options(monkeypatch, module_name)
+
+    assert options.get("max_value_length") == SENTRY_MAX_VALUE_LENGTH
+    assert options.get("before_send") is before_send_handler
+    assert options.get("release") == __version__
 
 
 def test_init_sentry_without_dsn_is_disabled(
