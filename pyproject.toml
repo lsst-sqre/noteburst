@@ -26,14 +26,13 @@ dependencies = [
 
     # Other dependencies.
     "aioredlock",
-    "httpx",
     "humanize",
     "pydantic",
     "pydantic_settings",
     "PyYAML",
-    "rubin-gafaelfawr",
-    "rubin-nublado-client>=15",
-    "safir[arq,kafka]>=14.1.2",
+    "rubin-gafaelfawr>=17",
+    "rubin-nublado-client>=17",
+    "safir[arq,kafka]>=16.0.0",
     "structlog",
 
     # aoiredlock has an undeclared dependency on distutils, which is not installed
@@ -49,13 +48,14 @@ noteburst_publish_periodic_metrics = "noteburst.periodic_metrics:publish_periodi
 dev = [
     "asgi-lifespan",
     "coverage[toml]",
-    "httpx",
+    "httpx2",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
+    "pytest-httpx2",
     "pytest-sugar",
     "respx",
-    "rubin-repertoire",
+    "rubin-repertoire>=4",
     "uv",
 ]
 
@@ -115,6 +115,9 @@ exclude_lines = [
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "strict"
+markers = [
+    "httpx2: implemented by pytest-httpx2 but not registered correctly"
+]
 python_files = ["tests/*.py", "tests/*/*.py"]
 
 [tool.mypy]

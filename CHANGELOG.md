@@ -2,6 +2,14 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-0.27.5'></a>
+## 0.27.5 (2026-12-08)
+
+### Other changes
+
+- Noteburst's requests to Gafaelfawr, JupyterHub, JupyterLab, and Repertoire service discovery are now made with [HTTPX2](https://pydantic.dev/docs/httpx2/get-started/migration/) instead of HTTPX. Safir 16.0.0 switched all of its interfaces to HTTPX2 because HTTPX is no longer publicly maintained, and the Rubin clients that Noteburst makes those requests through followed in new major versions: rubin-gafaelfawr 17.0.0, rubin-nublado-client 17.0.1, and rubin-repertoire 4.0.0. Noteburst now requires Safir 16.0.0 or later and those major versions of the clients, which cannot be mixed with older ones. Noteburst's own API, configuration, and notebook execution behavior are unchanged, but there are a few differences that operators may notice: HTTPX2 verifies TLS certificates against the operating system's trust store rather than the certifi bundle, and its loggers are named `httpx2` and `httpcore2` rather than `httpx` and `httpcore`.
+- Update pinned dependencies, including FastAPI 0.165.2, uvicorn 0.56.0, aiokafka 0.15.0, cachetools 8.0.5, and uv 0.13.13.
+
 <a id='changelog-0.27.4'></a>
 ## 0.27.4 (2026-12-02)
 

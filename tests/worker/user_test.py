@@ -9,7 +9,7 @@ from noteburst.worker.user import User
 
 
 @pytest.mark.asyncio
-async def test_generate_token(respx_mock: respx.Router) -> None:
+async def test_generate_token(httpx2_mock: respx.Router) -> None:
     token = config.gafaelfawr_token.get_secret_value()
     u = User(username="bot-someuser", uid=1234, gid=5678)
     scopes = ["exec:notebook"]
