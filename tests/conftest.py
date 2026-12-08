@@ -10,7 +10,7 @@ import respx
 import structlog
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from rubin.gafaelfawr import (
     GafaelfawrClient,
@@ -27,6 +27,21 @@ from noteburst.worker.identity import IdentityModel
 from noteburst.worker.nublado import NubladoPod
 
 BASE_URL = "https://example.com"
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Let every test leave routes of the pytest-httpx2 mock uncalled.
+
+    Unlike ``respx_mock``, ``httpx2_mock`` fails a test at teardown if any
+    route was registered but not called. The Gafaelfawr and Jupyter mocks
+    each register every route of the service they mock, and the autouse
+    ``gafaelfawr_token`` fixture sets up the Gafaelfawr mock for every test,
+    so no test calls all of the registered routes.
+    """
+    for item in items:
+        item.add_marker(pytest.mark.httpx2(assert_all_called=False))
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +69,7 @@ async def app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FastAPI]:
 
 @pytest_asyncio.fixture
 async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
-    """Return an ``httpx.AsyncClient`` configured to talk to the test app."""
+    """Return an ``httpx2.AsyncClient`` configured to talk to the test app."""
     headers = {"X-Auth-Request-User": "user"}
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -66,25 +81,25 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
 
 @pytest.fixture
 def mock_discovery(
-    respx_mock: respx.Router, monkeypatch: pytest.MonkeyPatch
+    httpx2_mock: respx.Router, monkeypatch: pytest.MonkeyPatch
 ) -> Discovery:
     monkeypatch.setenv("REPERTOIRE_BASE_URL", "https://example.com/repertoire")
     path = Path(__file__).parent / "data" / "discovery.json"
-    return register_mock_discovery(respx_mock, path)
+    return register_mock_discovery(httpx2_mock, path)
 
 
 @pytest_asyncio.fixture
 async def mock_gafaelfawr(
-    respx_mock: respx.Router, mock_discovery: Discovery
+    httpx2_mock: respx.Router, mock_discovery: Discovery
 ) -> MockGafaelfawr:
-    return await register_mock_gafaelfawr(respx_mock)
+    return await register_mock_gafaelfawr(httpx2_mock)
 
 
 @pytest_asyncio.fixture
 async def mock_jupyter(
-    respx_mock: respx.Router, mock_discovery: Discovery
+    httpx2_mock: respx.Router, mock_discovery: Discovery
 ) -> AsyncGenerator[MockJupyter]:
-    async with register_mock_jupyter(respx_mock) as mock:
+    async with register_mock_jupyter(httpx2_mock) as mock:
         yield mock
 
 
