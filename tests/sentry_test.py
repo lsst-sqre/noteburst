@@ -1,8 +1,11 @@
 """Tests for the Sentry SDK configuration.
 
-These are regression tests for DM-55927. The bound they pin is
-`noteburst.sentry.SENTRY_MAX_VALUE_LENGTH`, whose docstring explains why it
-exists and what it costs.
+These are regression tests for DM-55927, in which errors raised while a large
+notebook was in the local variables of stack frames produced events too large
+for Sentry to accept. Two things now keep those events small: Safir's
+`~safir.sentry.initialize_sentry` does not send the values of local variables,
+and `noteburst.sentry.SENTRY_MAX_VALUE_LENGTH` bounds every string that is
+sent. Its docstring explains why the bound is still needed and what it costs.
 """
 
 import importlib.util
@@ -16,11 +19,7 @@ import safir.logging
 import sentry_sdk
 from rubin.nublado.client import MockJupyter, MockJupyterAction
 from safir.sentry import before_send_handler
-from safir.testing.sentry import (
-    Captured,
-    capture_events_fixture,
-    sentry_init_fixture,
-)
+from safir.testing.sentry import Captured, capture_sentry
 from sentry_sdk.utils import event_from_exception
 
 from noteburst import __version__
@@ -43,16 +42,17 @@ MIN_IPYNB_SIZE = 100_000
 """Smallest notebook `_large_ipynb` may return, in bytes.
 
 Several frames on the ``nbexec`` path each hold the whole notebook, so an
-unbounded event is about nine times the size of the notebook and only grows
-past `MAX_EVENT_SIZE` once the notebook is larger than roughly 60 KB. A filler
-that silently shrank below that would leave the test passing whether or not
-the values are bounded.
+event that included their local variables unbounded would be about nine times
+the size of the notebook and would only grow past `MAX_EVENT_SIZE` once the
+notebook is larger than roughly 60 KB. A filler that silently shrank below
+that would leave the test passing even if local variables were sent again
+without a bound.
 """
 
 
 def _large_ipynb(sample_ipynb: str) -> str:
     """Return a notebook large enough that unbounded serialization of the
-    frame locals holding it overflows Sentry's event size limit.
+    frame locals holding it would overflow Sentry's event size limit.
     """
     notebook = json.loads(sample_ipynb)
     filler = [
@@ -160,40 +160,33 @@ async def _run_as_arq_job(
         return await job(ctx, **kwargs)
     except Exception:
         event, hint = event_from_exception(
-            sys.exc_info(),
-            client_options=sentry_sdk.get_client().options,
-            mechanism={"type": "arq", "handled": False},
+            sys.exc_info(), mechanism={"type": "arq", "handled": False}
         )
         sentry_sdk.capture_event(event, hint=hint)
         raise
 
 
-def _iter_strings(value: Any) -> Iterator[str]:
-    """Yield every string leaf of a serialized Sentry value."""
+def _iter_strings(value: Any, path: str = "") -> Iterator[tuple[str, str]]:
+    """Yield ``(path, string)`` for every string leaf of a serialized Sentry
+    value, where ``path`` is the dotted path of keys and indexes to it.
+    """
     match value:
         case str():
-            yield value
+            yield path, value
         case dict():
-            for item in value.values():
-                yield from _iter_strings(item)
+            for key, item in value.items():
+                yield from _iter_strings(item, f"{path}.{key}")
         case list() | tuple():
-            for item in value:
-                yield from _iter_strings(item)
+            for index, item in enumerate(value):
+                yield from _iter_strings(item, f"{path}.{index}")
         case _:
             pass
 
 
-def _iter_frame_vars(event: dict[str, Any]) -> Iterator[tuple[str, str, str]]:
-    """Yield ``(function, variable, string)`` for every string in the
-    serialized local variables of every stack frame of an event.
-    """
+def _iter_frames(event: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Yield every stack frame of every exception in an event."""
     for exception in event.get("exception", {}).get("values", []):
-        frames = exception.get("stacktrace", {}).get("frames", [])
-        for frame in frames:
-            function = frame.get("function", "<unknown>")
-            for name, value in (frame.get("vars") or {}).items():
-                for string in _iter_strings(value):
-                    yield function, name, string
+        yield from exception.get("stacktrace", {}).get("frames", [])
 
 
 @pytest.fixture
@@ -208,25 +201,20 @@ def sentry_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def sentry_events(
-    sentry_env: None, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[Captured]:
+def sentry_events(sentry_env: None) -> Iterator[Captured]:
     """Capture the events sent by a Sentry client that Noteburst's own
     `init_sentry` configured.
 
-    With a fake DSN from ``sentry_env``, `init_sentry`'s call to
-    ``sentry_sdk.init`` is routed to Safir's test initializer, which
-    builds the client from exactly the options `init_sentry` passes and only
-    supplies a transport that sends nothing. Nothing here re-states a limit,
-    so if `init_sentry` stops bounding the values it serializes, the captured
-    events stop being bounded too. The previous global client is restored
-    afterwards, and the breadcrumbs recorded during the test are discarded.
+    `~safir.testing.sentry.capture_sentry` calls `init_sentry` and only adds
+    options that keep the client from sending anything or starting background
+    threads. Nothing here re-states a limit, so if `init_sentry` stops
+    bounding the values it serializes, the captured events stop being bounded
+    too. The previous global client is restored afterwards, and the
+    breadcrumbs recorded during the test are discarded.
     """
-    with sentry_init_fixture() as sentry_init:
-        monkeypatch.setattr(sentry_sdk, "init", sentry_init)
-        init_sentry()
+    with capture_sentry(init_sentry) as captured:
         try:
-            yield capture_events_fixture(monkeypatch)()
+            yield captured
         finally:
             # Breadcrumbs live on the isolation scope, which outlives the
             # client. Left in place, they would be attached to the events of
@@ -268,13 +256,35 @@ async def test_nbexec_error_event_size_is_bounded(
     ]
     assert len(arq_events) == 1
 
-    # The job failure is not the only event: Sentry's logging integration
-    # also reports nbexec's own logger.exception call, with the same frames.
-    # Either one would be dropped if it were too large.
-    oversized = [
-        (function, name, len(string.encode()))
+    # The job failure is not the only event: the logging integration that
+    # Safir's initialize_sentry enables also reports nbexec's own
+    # logger.exception call, with the same frames. Either one would be
+    # dropped if it were too large.
+    log_events = [
+        event
         for event in sentry_events.errors
-        for function, name, string in _iter_frame_vars(event)
+        if event.get("logger") == "noteburst"
+    ]
+    assert len(log_events) == 1
+
+    # The notebook is held in local variables, which are not sent.
+    frames_with_vars = [
+        frame.get("function")
+        for event in sentry_events.errors
+        for frame in _iter_frames(event)
+        if "vars" in frame
+    ]
+    assert frames_with_vars == []
+
+    # Everything else is bounded, including the log message, which holds the
+    # formatted traceback. Contexts are skipped because the before_send
+    # handler adds them after the bound is applied.
+    oversized = [
+        (path, len(string.encode()))
+        for event in sentry_events.errors
+        for path, string in _iter_strings(
+            {k: v for k, v in event.items() if k != "contexts"}
+        )
         if len(string.encode()) > SENTRY_MAX_VALUE_LENGTH
     ]
     assert oversized == []
@@ -302,11 +312,13 @@ def test_entrypoint_bounds_serialized_values(
     The bug this pins is asymmetric by nature: an entrypoint that stopped
     going through `init_sentry` would keep sending oversized events even
     though the other entrypoints, and the event-size test, still looked
-    correct.
+    correct. The same goes for Safir's default of not sending the values of
+    local variables, which keeps the notebooks in them out of events.
     """
     options = _entrypoint_sentry_options(monkeypatch, module_name)
 
     assert options.get("max_value_length") == SENTRY_MAX_VALUE_LENGTH
+    assert options["data_collection"]["stack_frame_variables"] is False
     assert options.get("before_send") is before_send_handler
     assert options.get("release") == __version__
 

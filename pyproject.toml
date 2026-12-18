@@ -184,3 +184,4 @@ extend = "ruff-shared.toml"
 known-first-party = ["noteburst", "tests"]
 
 [tool.uv.sources]
+safir = { git = "https://github.com/lsst-sqre/safir", branch = "tickets/DM-57358" }
