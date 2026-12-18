@@ -1,0 +1,4 @@
+### Other changes
+
+- Noteburst now requires Safir 17.0.0 or later, which uses version 3 of the Sentry SDK. Sentry now receives spans rather than transactions, and the arq job spans have the operation `queue.process` instead of `queue.task.arq`, so any Sentry dashboards or alerts that use the old operation names must be updated. Sentry events no longer include the values of local variables or request bodies. Errors logged by Noteburst still create Sentry events.
+- Noteburst continues to limit each string serialized into a Sentry event to 1024 bytes. Now that local variables, which held whole notebooks, are no longer sent, the limit mostly applies to log messages and breadcrumbs, which include formatted tracebacks, and to exception messages, which for `run_python` include the failing code and its error output.
