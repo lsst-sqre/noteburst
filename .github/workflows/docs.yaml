@@ -34,12 +34,12 @@ jobs:
       HAS_OOK_TOKEN: ${{ secrets.OOK_TOKEN != '' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
 
@@ -63,7 +63,7 @@ jobs:
       # that the upload authenticates with, which is why the condition below
       # excludes them.
       - name: Upload to Docverse
-        uses: lsst-sqre/docverse-upload@v2
+        uses: lsst-sqre/docverse-upload@571dda5f75c48a0c3120be55a62c47e51ba9a987 # v2.0.0
         with:
           org: rubin
           project: "noteburst"
