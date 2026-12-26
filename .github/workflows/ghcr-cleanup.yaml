@@ -8,11 +8,14 @@ name: GHCR Cleanup
     - cron: "0 4 * * 1"
   workflow_dispatch: {}
 
+# No job gets a token permission unless it declares one.
+permissions: {}
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
     permissions:
-      packages: write
+      packages: write # deletes old image versions from ghcr.io
     concurrency:
       group: docker
       queue: max
