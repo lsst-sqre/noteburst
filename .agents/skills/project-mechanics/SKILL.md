@@ -19,6 +19,8 @@ of each phase and use the named commands verbatim.
 - `lint_touched`: `uv run --only-group=lint prek run --files {files}`
 - `lint_all`: `uv run --only-group=tox tox run -e lint`
 
+Each hook repository in `.pre-commit-config.yaml` is pinned to a commit SHA with a `# frozen: <tag>` comment. Update the pins only with `make update-deps` (`prek autoupdate --freeze --cooldown-days 7`, with the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` in the `Makefile` that skip pre-release tags). **Never run a plain `prek autoupdate`**, which puts tags back and takes pre-releases. Dependabot also updates the pins each month (the `pre-commit` entry in `.github/dependabot.yml`).
+
 ## Typing
 
 - `typing`: `uv run --only-group=tox tox run -e typing`
