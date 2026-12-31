@@ -2,8 +2,10 @@ name: CI
 
 env:
   # Current supported uv version. The uv documentation recommends pinning
-  # this. The version should match the version used in .pre-commit-config.yaml
-  # and frozen in uv.lock.
+  # this. "make update-deps" sets it to the uv release that uv.lock and the
+  # uv-lock hook in .pre-commit-config.yaml then use. Dependabot can move the
+  # uv in uv.lock and the hook on its own; this value then stays behind until
+  # the next "make update-deps". No job compares the versions.
   UV_VERSION: "0.13.13"
 
 "on":
@@ -24,16 +26,21 @@ env:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
 
@@ -45,10 +52,12 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
 
@@ -60,8 +69,14 @@ jobs:
       group: docker
       queue: max
     needs: [test]
-    secrets: inherit
-    uses: lsst-sqre/multiplatform-build-and-push/.github/workflows/build.yaml@v4
+    # The called workflow declares these permissions, so the caller has to
+    # grant all of them. packages: write pushes the image to ghcr.io.
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+      statuses: read
+    uses: lsst-sqre/multiplatform-build-and-push/.github/workflows/build.yaml@770543c84e2ce865d26e958c29542ea4a37d9c58 # v4.0.2
     with:
       images: ghcr.io/${{ github.repository }}
       # Always build so the required `build / manifest` check reports on
