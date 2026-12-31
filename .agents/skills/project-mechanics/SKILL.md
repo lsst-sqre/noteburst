@@ -21,6 +21,12 @@ of each phase and use the named commands verbatim.
 
 Each hook repository in `.pre-commit-config.yaml` is pinned to a commit SHA with a `# frozen: <tag>` comment. Update the pins only with `make update-deps` (`prek autoupdate --freeze --cooldown-days 7`, with the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` in the `Makefile` that skip pre-release tags). **Never run a plain `prek autoupdate`**, which puts tags back and takes pre-releases. Dependabot also updates the pins each month (the `pre-commit` entry in `.github/dependabot.yml`).
 
+## Dependency updates
+
+`make update-deps` updates `uv.lock`, the hook pins, and the uv version in the workflows and the `Dockerfile`. It takes the newest release that is at least seven days old, except for the packages in `UV_COOLDOWN_EXEMPT` in the `Makefile` (the ones Rubin publishes), which it updates to their newest release. A locked release that is less than seven days old moves back to an older one unless the package is exempt; `uv lock --upgrade-package <name>` after the target takes it again. Don't set `exclude-newer` under `[tool.uv]` in `pyproject.toml`: it would also apply to every `uv sync` and to Dependabot's uv runs.
+
+Dependabot opens monthly grouped pull requests for the GitHub Actions, the Docker base image, `uv` (the dependencies that `pyproject.toml` names, together with `uv.lock`) and `pre-commit` (the hook pins). Each waits seven days before it takes a release; security updates don't wait. A package that is only in `uv.lock` moves with `make update-deps` or a Dependabot security update. `UV_VERSION` in the workflows and the uv image in the `Dockerfile` move **only** with `make update-deps`; nothing compares them with the `uv` pin in `uv.lock` or the `uv-lock` hook, which Dependabot can raise on its own.
+
 ## Typing
 
 - `typing`: `uv run --only-group=tox tox run -e typing`
