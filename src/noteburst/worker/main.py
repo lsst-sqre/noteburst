@@ -42,8 +42,7 @@ async def startup(ctx: dict[Any, Any]) -> None:
         log_level=config.log_level,
         name="noteburst",
     )
-    logger = structlog.get_logger(__name__)
-    logger.bind(
+    logger = structlog.get_logger(__name__).bind(
         image_selector=str(config.image_selector),
         image_reference=config.image_reference,
         version=version("noteburst"),

@@ -1,13 +1,41 @@
 """Tests for the Noteburst arq worker settings."""
 
+from importlib.metadata import version
+from typing import Any
+from unittest.mock import patch
+
 import pytest
 from arq.cron import CronJob
 from arq.worker import Function
 from pydantic import ValidationError
+from rubin.nublado.client import MockJupyter
+from structlog.testing import capture_logs
 
 from noteburst.config.worker import WorkerConfig
-from noteburst.worker.main import WorkerSettings
+from noteburst.worker.identity import IdentityModel
+from noteburst.worker.main import WorkerSettings, shutdown, startup
 from noteburst.worker.main import config as worker_config
+
+
+@pytest.mark.asyncio
+async def test_startup_log_context(mock_jupyter: MockJupyter) -> None:
+    """Image and version fields survive the worker username binding."""
+    ctx: dict[Any, Any] = {}
+    identity = IdentityModel(username="bot-test", uid=7777)
+    with (
+        patch("noteburst.worker.main.configure_logging"),
+        patch("noteburst.worker.main.get_identity", return_value=identity),
+        capture_logs() as logs,
+    ):
+        await startup(ctx)
+        await shutdown(ctx)
+
+    events = {log["event"]: log for log in logs}
+    for message in ("Starting up worker", "Noteburst worker startup complete"):
+        event = events[message]
+        assert event["image_selector"] == str(worker_config.image_selector)
+        assert event["image_reference"] == worker_config.image_reference
+        assert event["version"] == version("noteburst")
 
 
 def test_nbexec_job_timeout_default(monkeypatch: pytest.MonkeyPatch) -> None:
